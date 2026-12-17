@@ -25,6 +25,7 @@ jobs:
           tests.test_inactivity
           tests.test_runtime_msgs
           tests.test_program_files.TestRepo.test_filestore_builder_adds_files
+          tests.test_program_files.TestRepo.test_filestore_builder_needs_location
           tests.test_program_files.TestRepo.test_filestore_builder_adds_text_file
 
   runner:

@@ -1,7 +1,8 @@
 import unittest
 import os
 
-from common import settings
+from common import ProgramFileException, settings
+from model import Module
 
 from program_files import FileStoreBuilder
 
@@ -38,6 +39,11 @@ class TestRepo(unittest.TestCase):
 
         # check files
         self._find_fileinfo_files(files_info, self.test_file_names, self.test_program_url)
+
+    def test_filestore_builder_needs_location(self):
+        module = Module('realm/{namespaced_scene}/{module_uuid}', name='a', file='pytest.py', filetype='PY', parent='r')
+        with self.assertRaises(ProgramFileException):
+            FileStoreBuilder().from_module_data('http://filestore.invalid', module)
 
     def test_filestore_builder_adds_files(self):
         # setup filestore and get files
