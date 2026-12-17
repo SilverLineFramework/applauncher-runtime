@@ -82,7 +82,7 @@ class Module(ModelBase, dict):
                - 'env': if 'scene' is not present, searchs for namespace and scene in env parameters
         """
         if namespaced_scene != None:
-            valid_scene = re.search("[a-z0-9_-]{3,}\/[a-z0-9_-]{3,}", namespaced_scene, re.IGNORECASE)
+            valid_scene = re.search("[a-z0-9_-]{3,}/[a-z0-9_-]{3,}", namespaced_scene, re.IGNORECASE)
             namespaced_scene = f"{DFT_NAMESPACE}/{namespaced_scene}"
             return namespaced_scene
 

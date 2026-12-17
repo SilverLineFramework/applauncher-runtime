@@ -25,7 +25,8 @@ class TestLauncher(unittest.TestCase):
             settings.topics.mio,
             uuid=self._MOD_UUID,
             name=self._MOD_NAME,
-            file='arena/py/pytestenv/pytest.py',
+            location='arena/py/pytestenv',
+            file='pytest.py',
             filetype='PY',
             parent=self._RT_UUID,
         )
