@@ -157,6 +157,15 @@ class RuntimeMngr(PubsubHandler):
         except LauncherException:
             self.__module_exit(mod_uuid)
 
+    def __module_keepalive(self, mngr_mod):
+        """Return the keepalive data of a module; None if its stats are not available, so that one
+           module cannot stop the keepalive of the runtime and the other modules"""
+        try:
+            return mngr_mod.module.keepalive_attrs(mngr_mod.module_launcher.get_stats())
+        except Exception as err:
+            logger.error(f"KeepAlive ({mngr_mod.module.uuid}): {err}")
+            return None
+
     def __keepalive(self, ka_interval_secs):
         """Keepalive thread; sends keepalive messages periodically """
         logger.info("Starting keepalive.")
@@ -168,12 +177,12 @@ class RuntimeMngr(PubsubHandler):
             try:
                 with self.__modules_lock:
                     mngr_mods = list(self.__modules.values())
-                children = [m.module.keepalive_attrs(m.module_launcher.get_stats()) for m in mngr_mods]
+                children = [self.__module_keepalive(m) for m in mngr_mods]
                 keepalive_msg = self.__rt.keepalive_msg(children)
                 logger.debug("Sending keepalive.")
                 self.__pubsub_client.message_publish(keepalive_msg) 
             except Exception as err: # catch all so thread does not stop
-                logger.error(f"KeepAplive: {err}")
+                logger.error(f"KeepAlive: {err}")
             
     def __register_runtime_send(self, reg_msg, timeout_secs, reg_attempts, reg_fail_error):
         """Register thread; sends register messages every timeout interval

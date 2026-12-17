@@ -2,15 +2,13 @@
 *TL;DR
 Start docker containers;
 """
-from typing import List, Callable, Dict, Tuple
+from typing import List, Callable, Dict
 import socket
 import docker
 import threading
 from enum import Enum
 from logzero import logger
 import uuid
-import subprocess
-import json
 import requests
 
 from common import LauncherException
@@ -54,7 +52,6 @@ class DockerClient(QoSParams):
     def __init__(self, **kwargs) -> None:
         self._settings = kwargs
         self._container = None
-        self._stats: Dict[str, float] = {}
         
         # image to run
         self.image = self._settings.get(
@@ -138,24 +135,29 @@ class DockerClient(QoSParams):
             monitor_thread = threading.Thread(target=self.wait_for_container, args=(self._container,exit_notify))
             monitor_thread.start()
           
-        # init stats
-        self._stats = { 'previous_cpu': 0.0, 'previous_system': 0.0 }
-        
         return sock
 
-    def __get_cpu_stats(self, d: Dict, previous_cpu: float, previous_system: float) -> Tuple:
-        """ Get cpu percentage from docker stats
-            from: https://github.com/TomasTomecek/sen/blob/62a6d26fcbf40e32f8c39a9754143f3ec1c83bb9/sen/util.py#L176
-        """        
-        cpu_percent = 0.0
-        cpu_total = float(d["cpu_stats"]["cpu_usage"]["total_usage"])
-        cpu_delta = cpu_total - previous_cpu
-        cpu_system = float(d["cpu_stats"]["system_cpu_usage"])
-        system_delta = cpu_system - previous_system
-        online_cpus = d["cpu_stats"].get("online_cpus", len(d["cpu_stats"]["cpu_usage"].get("percpu_usage", [None])))
-        if system_delta > 0.0:
-            cpu_percent = (cpu_delta / system_delta) * online_cpus * 100.0
-        return cpu_percent, cpu_system, cpu_total
+    def __get_cpu_percent(self, d: Dict) -> float:
+        """Return cpu percentage from docker stats, calculated like the 'docker stats' command does.
+           A reply has two samples, so no state is kept between calls (several threads get stats).
+        """
+        cpu, previous = d["cpu_stats"], d.get("precpu_stats") or {}
+        cpu_delta = cpu["cpu_usage"]["total_usage"] - (previous.get("cpu_usage") or {}).get("total_usage", 0)
+        system_delta = cpu["system_cpu_usage"] - previous.get("system_cpu_usage", 0)
+        if cpu_delta <= 0 or system_delta <= 0:
+            return 0.0
+        online_cpus = cpu.get("online_cpus") or len(cpu["cpu_usage"].get("percpu_usage") or [None])
+        return round(cpu_delta / system_delta * online_cpus * 100.0, 2)
+
+    def __get_mem_usage(self, d: Dict) -> int:
+        """Return memory usage in bytes from docker stats, without the file cache that can be freed
+           (like the 'docker stats' command).
+        """
+        mem = d["memory_stats"]
+        details = mem.get("stats") or {}
+        # the first name is from cgroup v1, the second from v2; v1 has both
+        cache = details.get("total_inactive_file", details.get("inactive_file", 0))
+        return mem["usage"] - cache if cache < mem["usage"] else mem["usage"]
 
     def __get_blkio_stats(self, d: Dict) -> int:
         """Return total block I/O bytes (read + write) from docker stats."""
@@ -190,36 +192,19 @@ class DockerClient(QoSParams):
             raise LauncherException(f"[DockerClient] Container not running!")
         except requests.exceptions.JSONDecodeError:
             raise LauncherException(f"[DockerClient] Decode error!")
-        #cpu_percent, self._stats['previous_cpu'], self._stats['previous_system'] = self.__get_cpu_stats(ctn_stats, self._stats['previous_cpu'], self._stats['previous_system'])
-        net_stats = self.__get_network_stats(ctn_stats)
 
-        stats_cmd = ['docker', 'stats', '--no-stream', self._container.id, '--format', '{{ json . }}']
-        result = subprocess.run(stats_cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
         try:
-            dstats = json.loads(result.stdout.decode('utf-8'))
-        except json.JSONDecodeError:
-            return { **ctn_stats, 'cpu_percent': None, 'mem_usage': None, **net_stats }
+            cpu_percent = self.__get_cpu_percent(ctn_stats)
+            mem_usage = self.__get_mem_usage(ctn_stats)
+        except KeyError as key_err:
+            # docker leaves these out once the container has exited
+            raise LauncherException("[DockerClient] No cpu or memory stats (container not running?)!") from key_err
 
-        mem_usage_bytes = 0.0
-        try:
-            mem_str = dstats['MemUsage'].split('/', 1)[0].strip()
-            for suffix, mult in [('GiB', 1e9), ('MiB', 1e6), ('KiB', 1e3), ('B', 1)]:
-                if mem_str.endswith(suffix):
-                    mem_usage_bytes = float(mem_str[:-len(suffix)]) * mult
-                    break
-        except (ValueError, KeyError):
-            pass
-
-        cpu_percent = 0.0
-        try:
-            cpu_percent = float(dstats['CPUPerc'].replace("%", ""))
-        except ValueError:
-            pass
-            
-        blkio_bytes = self.__get_blkio_stats(ctn_stats)
-        stats = { **ctn_stats, 'cpu_percent': cpu_percent, 'mem_usage': mem_usage_bytes, 'blkio_bytes': blkio_bytes, **net_stats }
-        
-        return stats
+        return { **ctn_stats,
+                'cpu_percent': cpu_percent,
+                'mem_usage': mem_usage,
+                'blkio_bytes': self.__get_blkio_stats(ctn_stats),
+                **self.__get_network_stats(ctn_stats) }
     
     def stop(self):
         if not self._container:

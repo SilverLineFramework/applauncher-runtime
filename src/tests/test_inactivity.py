@@ -1,8 +1,11 @@
 """
-Unit tests for inactivity detection:
+Unit tests for module stats, and for the inactivity detection and keepalives that use them:
+  - DockerClient.get_stats() calculations from the docker API reply
   - PythonLauncher.is_active() stat-based logic
   - RuntimeMngr inactivity monitor thread behaviour
+  - RuntimeMngr keepalive thread behaviour
 """
+import copy
 import time
 import threading
 import unittest
@@ -79,6 +82,70 @@ def _make_launcher(settings_overrides=None):
         launcher = PythonLauncher(launcher_settings=settings, module=module)
 
     return launcher
+
+
+# ---------------------------------------------------------------------------
+# DockerClient.get_stats()
+# ---------------------------------------------------------------------------
+
+# the parts we use of a docker API stats reply (cgroup v2): 0.5s of cpu time in 10s of system
+# time on 10 cpus = 50% of one cpu
+_DOCKER_REPLY = {
+    'cpu_stats': {'cpu_usage': {'total_usage': 2_500_000_000},
+                  'system_cpu_usage': 110_000_000_000, 'online_cpus': 10},
+    'precpu_stats': {'cpu_usage': {'total_usage': 2_000_000_000},
+                     'system_cpu_usage': 100_000_000_000, 'online_cpus': 10},
+    'memory_stats': {'usage': 5_000_000, 'stats': {'inactive_file': 1_000_000}},
+    'networks': {'eth0': {'rx_bytes': 10, 'tx_bytes': 20, 'rx_packets': 1, 'tx_packets': 2}},
+    'blkio_stats': {'io_service_bytes_recursive': [{'op': 'read', 'value': 4096}]},
+}
+
+
+class TestDockerStats(unittest.TestCase):
+
+    def setUp(self):
+        self.launcher = _make_launcher()
+        self.client = self.launcher._docker_client
+        self.client._container = MagicMock()
+        self.reply = copy.deepcopy(_DOCKER_REPLY)
+        self.client._container.stats.return_value = self.reply
+
+    def test_stats_from_docker_reply(self):
+        stats = self.client.get_stats()
+        self.assertEqual(stats['cpu_percent'], 50.0)
+        self.assertEqual(stats['mem_usage'], 4_000_000)
+        self.assertEqual((stats['rx_bytes'], stats['tx_bytes']), (10, 20))
+        self.assertEqual(stats['blkio_bytes'], 4096)
+
+    def test_docker_command_not_needed(self):
+        """The runtime image does not have the docker command."""
+        with patch('subprocess.Popen', side_effect=FileNotFoundError('docker')):
+            self.assertEqual(self.client.get_stats()['cpu_percent'], 50.0)
+
+    def test_repeated_calls_give_the_same_result(self):
+        """Keepalive and inactivity threads both get stats; one must not affect the other."""
+        self.assertEqual(self.client.get_stats(), self.client.get_stats())
+
+    def test_idle_container_is_zero_percent(self):
+        self.reply['cpu_stats']['cpu_usage'] = self.reply['precpu_stats']['cpu_usage']
+        self.assertEqual(self.client.get_stats()['cpu_percent'], 0.0)
+
+    def test_memory_cgroup_v1(self):
+        self.reply['memory_stats']['stats'] = {'inactive_file': 1, 'total_inactive_file': 2_000_000}
+        self.assertEqual(self.client.get_stats()['mem_usage'], 3_000_000)
+
+    def test_exited_container_raises_launcher_exception(self):
+        self.reply['cpu_stats'] = {'cpu_usage': {'total_usage': 0}}
+        self.reply['memory_stats'] = {}
+        with self.assertRaises(LauncherException):
+            self.client.get_stats()
+        self.assertIsNone(self.launcher.get_stats())
+        self.assertTrue(self.launcher.is_active())
+
+    def test_module_stats(self):
+        stats = self.launcher.get_stats()
+        self.assertEqual(stats['cpu_usage_percent'], 50.0)
+        self.assertEqual(stats['mem_usage'], 4_000_000)
 
 
 # ---------------------------------------------------------------------------
@@ -400,6 +467,49 @@ class TestInactivityMonitor(unittest.TestCase):
         self.rtmngr._RuntimeMngr__ka_exit.set()
         t.join(timeout=2)
         self.assertFalse(t.is_alive())
+
+
+# ---------------------------------------------------------------------------
+# RuntimeMngr keepalive
+# ---------------------------------------------------------------------------
+
+class TestKeepalive(unittest.TestCase):
+
+    def setUp(self):
+        self.rtmngr = RuntimeMngr(**_RT_CFG)
+        self.pubsub = MagicMock()
+        self.rtmngr._RuntimeMngr__pubsub_client = self.pubsub
+
+    def tearDown(self):
+        self.rtmngr._RuntimeMngr__ka_exit.set()
+        self.rtmngr._RuntimeMngr__exited = True
+
+    def _add_module(self, mod_uuid, **get_stats):
+        mod = MagicMock()
+        mod.module.uuid = mod_uuid
+        mod.module.keepalive_attrs.side_effect = lambda stats: {'uuid': mod_uuid, **stats}
+        mod.module_launcher.get_stats = MagicMock(**get_stats)
+        self.rtmngr._RuntimeMngr__modules[mod_uuid] = mod
+
+    def _children_of_first_keepalive(self):
+        sent = threading.Event()
+        self.pubsub.message_publish.side_effect = lambda msg: sent.set()
+        t = threading.Thread(target=self.rtmngr._RuntimeMngr__keepalive, args=(0.01,), daemon=True)
+        t.start()
+        was_sent = sent.wait(3)
+        self.rtmngr._RuntimeMngr__ka_exit.set()
+        t.join(timeout=3)
+        self.assertTrue(was_sent, "no keepalive sent")
+        return self.pubsub.message_publish.call_args_list[0].args[0].payload['data']['children']
+
+    def test_keepalive_has_module_stats(self):
+        self._add_module('mod-a', return_value={'cpu_usage_percent': 5.0})
+        self.assertEqual(self._children_of_first_keepalive(), [{'uuid': 'mod-a', 'cpu_usage_percent': 5.0}])
+
+    def test_keepalive_sent_when_stats_of_a_module_fail(self):
+        self._add_module('mod-bad', side_effect=FileNotFoundError('docker'))
+        self._add_module('mod-good', return_value={'cpu_usage_percent': 5.0})
+        self.assertEqual(self._children_of_first_keepalive(), [None, {'uuid': 'mod-good', 'cpu_usage_percent': 5.0}])
 
 
 if __name__ == '__main__':
