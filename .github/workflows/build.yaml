@@ -1,0 +1,40 @@
+name: Build
+
+# Checks every pull request, Dependabot's included: builds the runtime and runner images from
+# their pinned versions, and runs the unit tests that need no other service.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  runtime:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: docker build --tag applauncher-runtime:ci .
+      - run: docker run --rm applauncher-runtime:ci pip check
+      # Left out, because they need an MQTT broker, a file server or the Docker socket:
+      # test_module_launcher, test_pubsub_streamer and the other tests in test_program_files.
+      - run: >
+          docker run --rm --workdir /usr/src/app/src applauncher-runtime:ci
+          python -m unittest
+          tests.test_inactivity
+          tests.test_runtime_msgs
+          tests.test_program_files.TestRepo.test_filestore_builder_adds_files
+          tests.test_program_files.TestRepo.test_filestore_builder_adds_text_file
+
+  runner:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [slruntime-python-runner, slruntime-python-runner-repo-head]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: docker build --tag runner:ci containers/${{ matrix.image }}
+      - run: docker run --rm runner:ci pip check
+      - run: docker run --rm runner:ci python -c "import arena, numpy, scipy"

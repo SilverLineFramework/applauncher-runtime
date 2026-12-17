@@ -1,12 +1,34 @@
-# Dependabot configuration
+# Monthly version updates. The 7-day cooldown is a supply-chain guard: a release must be a
+# week old before Dependabot proposes it, giving maintainers time to notice a compromised one.
+# The build workflow checks every Dependabot PR.
+
 version: 2
 updates:
+  # The runtime's image.
   - package-ecosystem: "docker"
     directory: "/"
     schedule:
       interval: "monthly"
     cooldown:
       default-days: 7
+
+  # The images that modules run in.
+  - package-ecosystem: "docker"
+    directories:
+      - "/containers/slruntime-python-runner"
+      - "/containers/slruntime-python-runner-repo-head"
+    schedule:
+      interval: "monthly"
+    cooldown:
+      default-days: 7
+    groups:
+      runner-images:
+        patterns: ["*"]
+    ignore:
+      # Programs written for these containers run on their Python: a new minor version is a
+      # deliberate change, not a bump.
+      - dependency-name: "python"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
 
   - package-ecosystem: "github-actions"
     directory: "/"
@@ -15,9 +37,31 @@ updates:
     cooldown:
       default-days: 7
 
+  # The runtime's Python packages.
   - package-ecosystem: "pip"
     directory: "/"
     schedule:
       interval: "monthly"
     cooldown:
       default-days: 7
+    groups:
+      minor-and-patch:
+        update-types: ["minor", "patch"]
+    ignore:
+      # pymitter accepts only typing_extensions 4.14.x; without this, every grouped update
+      # would fail to install. Remove it once pymitter allows newer versions.
+      - dependency-name: "typing_extensions"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+
+  # The Python packages available to modules; the same list in both folders.
+  - package-ecosystem: "pip"
+    directories:
+      - "/containers/slruntime-python-runner"
+      - "/containers/slruntime-python-runner-repo-head"
+    schedule:
+      interval: "monthly"
+    cooldown:
+      default-days: 7
+    groups:
+      runner-packages:
+        patterns: ["*"]
