@@ -1,6 +1,19 @@
-logzero
-dynaconf
-pymitter
-paho-mqtt
-docker
-bs4
+# Exact versions, which Dependabot updates monthly (see CONTRIBUTING.md).
+
+# Used by the runtime
+bs4==0.0.2
+docker==7.2.0
+dynaconf==3.3.5
+logzero==1.7.0
+paho-mqtt==2.2.0
+pymitter==1.1.3
+
+# Installed by the packages above
+beautifulsoup4==4.15.0
+certifi==2026.11.20
+charset-normalizer==3.5.3
+idna==3.21
+requests==2.34.2
+soupsieve==4.1.4
+typing_extensions==4.14.1  # pymitter 1.1.3 accepts only 4.14.x
+urllib3==2.8.0
