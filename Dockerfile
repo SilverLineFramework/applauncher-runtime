@@ -1,5 +1,5 @@
 # An exact version, which Dependabot updates monthly. dynaconf does not support Python 3.15 yet.
-FROM python:3.14.10
+FROM python:3.15.2
 
 WORKDIR /usr/src/app
 
