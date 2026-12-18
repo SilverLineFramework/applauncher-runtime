@@ -29,6 +29,14 @@ jobs:
         uses: WyriHaximus/github-action-get-previous-tag@83f26fea93bc7efcbca2eb5591f5eaaf66b8f206 # v2.1.0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # Build for amd64 and arm64, like build-push-container.sh, so a release does not replace the
+      # multi-platform images on Docker Hub with amd64-only ones.
+      - name: Set up QEMU
+        if: ${{ steps.release.outputs.release_created }}
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - name: Set up Docker Buildx
+        if: ${{ steps.release.outputs.release_created }}
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Build and push Docker image
         if: ${{ steps.release.outputs.release_created }}      
         id:   docker_build
@@ -37,6 +45,7 @@ jobs:
           build-args: |
             chash=${{ github.sha }}
             version=${{ steps.get_release.outputs.tag }}
+          platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ secrets.DOCKER_HUB_USERNAME }}/${{ github.event.repository.name }}:latest, ${{ secrets.DOCKER_HUB_USERNAME }}/${{ github.event.repository.name }}:${{ steps.get_release.outputs.tag }}
       - name: Image digest
