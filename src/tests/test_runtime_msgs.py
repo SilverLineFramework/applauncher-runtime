@@ -1,7 +1,10 @@
 import unittest
+from unittest.mock import patch
 
-from common.exception import MissingField, NotDeclaredField
+from common.exception import InvalidArgument, MissingField, NotDeclaredField
 from model import *
+from pubsub import PubsubMessage
+from runtime.runtime_mngr import RuntimeMngr
 
 
 MIO_TEMPLATE = "realm/s/{namespaced_scene}/p/{module_uuid}"
@@ -180,6 +183,36 @@ class TestRuntime(unittest.TestCase):
     def test_keepalive_message_empty_children(self):
         msg = self.rt.keepalive_msg([])
         self.assertEqual(msg.payload['data']['children'], [])
+
+
+# ---------------------------------------------------------------------------
+# RuntimeMngr control messages
+# ---------------------------------------------------------------------------
+
+class TestRuntimeControl(unittest.TestCase):
+
+    def setUp(self):
+        topics = make_topics(modules="realm/s/+/+/p/+/+")
+        with patch('runtime.runtime_mngr.atexit.register'):
+            self.manager = RuntimeMngr(topics=topics, runtime=make_runtime(topics))
+        self.topic = f"realm/s/public/scene/p/{RT_UUID}/{MOD_UUID}"
+
+    def test_program_update_is_ignored(self):
+        msg = PubsubMessage(self.topic, {'type': 'program', 'action': 'update'})
+        self.assertIsNone(self.manager.control(msg))
+
+    def test_non_request_does_not_require_action(self):
+        msg = PubsubMessage(self.topic, {'type': 'resp'})
+        self.assertIsNone(self.manager.control(msg))
+
+    def test_update_request_is_still_invalid(self):
+        msg = PubsubMessage(self.topic, {'type': 'req', 'action': 'update'})
+        with self.assertRaisesRegex(InvalidArgument, 'invalid action'):
+            self.manager.control(msg)
+
+    def test_missing_type_raises(self):
+        with self.assertRaises(MissingField):
+            self.manager.control(PubsubMessage(self.topic, {'action': 'update'}))
 
 
 # ---------------------------------------------------------------------------

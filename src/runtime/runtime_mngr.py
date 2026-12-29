@@ -253,20 +253,18 @@ class RuntimeMngr(PubsubHandler):
         except KeyError:
             pass
 
+        # The modules subscription also matches arena-py program updates.
+        if msg.get('type') != MessageType.request:
+            return None
+
         logger.debug("\n[Control] {}".format(msg.payload))
 
-        msg_type = msg.get('type')
-
-        if msg_type == MessageType.request:
-            action = msg.get('action')
-            if action == Action.create:
-                return self.__create_module(msg)
-            elif action == Action.delete:
-                return self.__delete_module(msg)
-            else:
-                raise InvalidArgument('action', action, msg)
-        else:
-            raise InvalidArgument('type', msg_type, msg)
+        action = msg.get('action')
+        if action == Action.create:
+            return self.__create_module(msg)
+        if action == Action.delete:
+            return self.__delete_module(msg)
+        raise InvalidArgument('action', action, msg)
 
     def module_exists(self, mod_uuid):
         with self.__modules_lock:
