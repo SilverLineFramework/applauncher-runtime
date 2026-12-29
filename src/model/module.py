@@ -81,12 +81,7 @@ class Module(ModelBase, dict):
                - 'scene': if exists and is in the form 'namespace/scene'; if not in valid format, returns default_ns/scene
                - 'env': if 'scene' is not present, searchs for namespace and scene in env parameters
         """
-        if namespaced_scene != None:
-            valid_scene = re.search("[a-z0-9_-]{3,}/[a-z0-9_-]{3,}", namespaced_scene, re.IGNORECASE)
-            namespaced_scene = f"{DFT_NAMESPACE}/{namespaced_scene}"
-            return namespaced_scene
-
-        if namespaced_scene == None or valid_scene==None:
+        if namespaced_scene is None:
             scene = DFT_SCENE
             namespace = DFT_NAMESPACE
             if env != None:
@@ -101,9 +96,11 @@ class Module(ModelBase, dict):
                         if len(evar_splitted) == 2: 
                             if (evar_splitted[0] == KEY_SCENE_ENV): scene = evar_splitted[1]
                             if (evar_splitted[0] == KEY_NS_ENV): namespace = evar_splitted[1]
-            namespaced_scene = f"{namespace}/{scene}"
+            return f"{namespace}/{scene}"
 
-        return namespaced_scene
+        if re.fullmatch("[a-z0-9_-]{3,}/[a-z0-9_-]{3,}", namespaced_scene, re.IGNORECASE):
+            return namespaced_scene
+        return f"{DFT_NAMESPACE}/{namespaced_scene}"
 
     @property
     def uuid(self):

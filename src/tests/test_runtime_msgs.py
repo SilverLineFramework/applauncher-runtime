@@ -215,10 +215,16 @@ class TestModule(unittest.TestCase):
         self.assertTrue(self.module.topics['stderr'].startswith(self.module.mio))
 
     def test_custom_scene_appears_in_mio(self):
-        mod = Module(MIO_TEMPLATE, uuid=MOD_UUID, name='m', file='f.py',
-                     filetype='PY', parent=RT_UUID, scene='mynamespace/myscene')
-        self.assertIn('mynamespace', mod.mio)
-        self.assertIn('myscene', mod.mio)
+        mod = make_module(self.topics, scene='mynamespace/myscene')
+        self.assertEqual(mod.mio, f'realm/s/mynamespace/myscene/p/{MOD_UUID}')
+
+    def test_plain_scene_uses_default_namespace(self):
+        mod = make_module(self.topics, scene='myscene')
+        self.assertEqual(mod.mio, f'realm/s/public/myscene/p/{MOD_UUID}')
+
+    def test_scene_from_environment_when_not_provided(self):
+        mod = make_module(self.topics, env={'NAMESPACE': 'bob', 'SCENE': 'scene1'})
+        self.assertEqual(mod.mio, f'realm/s/bob/scene1/p/{MOD_UUID}')
 
     def test_env_dict(self):
         mod = make_module(self.topics, env={'KEY': 'val'})
