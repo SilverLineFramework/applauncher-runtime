@@ -64,7 +64,7 @@ topics:
   modules: "@format {this.runtime.realm}/s/+/+/p/+/+"
   # module io: stdin/out/err (error includes runtime-related module errors)
   # namespaced_scene and module_uuid are replaced at runtime
-  mio: "@format {this.runtime.realm}/s/{{namespaced_scene}}/p/{{module_uuid}}"
+  mio: "@format {this.runtime.realm}/s/{{namespaced_scene}}/p/{this.runtime.uuid}/{{module_uuid}}"
 
 # where/how we keep program files
 repository:

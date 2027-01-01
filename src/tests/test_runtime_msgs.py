@@ -1,4 +1,7 @@
 import unittest
+from pathlib import Path
+
+from dynaconf import Dynaconf
 
 from common.exception import MissingField, NotDeclaredField
 from model import *
@@ -197,6 +200,20 @@ class TestModule(unittest.TestCase):
         with self.assertRaises(MissingField):
             Module(MIO_TEMPLATE, uuid=MOD_UUID, name='m', file='f.py', filetype='PY')
             # missing parent
+
+    def test_builtin_module_io_topics_include_runtime_uuid(self):
+        appsettings = Path(__file__).resolve().parents[2] / "config" / ".appsettings.yaml"
+        settings = Dynaconf(
+            settings_files=[str(appsettings)],
+            loaders=[],
+            runtime={"realm": "test-realm", "uuid": RT_UUID},
+        )
+        module = make_module(make_topics(mio=settings.topics.mio))
+        expected = f"test-realm/s/public/default/p/{RT_UUID}/{MOD_UUID}"
+        self.assertEqual(module.mio, expected)
+        for stream in ("stdin", "stdout", "stderr"):
+            with self.subTest(stream=stream):
+                self.assertEqual(module.topics[stream], f"{expected}/-/{stream}")
 
     def test_mio_topic_contains_module_uuid(self):
         self.assertIn(MOD_UUID, self.module.mio)
